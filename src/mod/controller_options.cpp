@@ -1,6 +1,7 @@
 #include "mod/controller_options.hpp"
 
 #include <array>
+#include <cctype>
 
 #include "common/config.hpp"
 #include "common/ini_file.hpp"
@@ -49,10 +50,12 @@ int labelPad() {
     return gamepads::count() > 0 ? 0 : -1;
 }
 
-// Sets the JOYPAD text of an action row to its first input, or "None".
+// Sets the JOYPAD text of an action row to its first input, or "NONE", in
+// capitals as the screen's other texts are.
 void showRow(int row) {
     const PadBinding& b = g.pending.bindings[row];
-    const std::string label = b.count ? gamepads::inputLabel(labelPad(), b.inputs[0]) : std::string("None");
+    std::string label = b.count ? gamepads::inputLabel(labelPad(), b.inputs[0]) : std::string("None");
+    for (char& c : label) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
     if (void* el = FindElement(kJoypadText + row)) SetText(el, label.c_str());
 }
 
@@ -81,26 +84,28 @@ std::string possibleValues() {
     return line + " (several separated by ,)";
 }
 
-// Makes the pending layout the pads' layout and writes it to the ini: an
-// action that differs from the default layout gets its line, the others
-// lose theirs, and a section left without lines goes.
+// Makes the pending layout the pads' layout and writes it to the ini, every
+// action with its line, default or not, so the ini shows the whole layout.
+// L2 and R2 are the exception: they spin as L1 and R1 do (RiderActionTable)
+// and have no input by default, so their lines are written only when set.
 void commit() {
     input::setLayout(g.pending);
     std::string text = readTextFile(g.iniPath);
+    if (!iniHasSection(text, "Input")) {
+        const char* eol = text.find("\r\n") != std::string::npos ? "\r\n" : "\n";
+        if (!text.empty() && text.back() != '\n') text += eol;
+        if (!text.empty()) text += eol;
+        text += "[Input]" + std::string(eol) + possibleValues() + eol;
+    }
     const PadLayout defaults = PadLayout::defaults();
     for (int a = 0; a < kPadActions; ++a) {
-        const char* key = padActionKey(static_cast<PadAction>(a));
-        if (g.pending.bindings[a] == defaults.bindings[a]) {
+        const auto action = static_cast<PadAction>(a);
+        const char* key = padActionKey(action);
+        const bool hidden = action == PadAction::L2 || action == PadAction::R2;
+        if (hidden && g.pending.bindings[a] == defaults.bindings[a])
             text = removeIniValue(text, "Input", key);
-            continue;
-        }
-        if (!iniHasSection(text, "Input")) {
-            const char* eol = text.find("\r\n") != std::string::npos ? "\r\n" : "\n";
-            if (!text.empty() && text.back() != '\n') text += eol;
-            if (!text.empty()) text += eol;
-            text += "[Input]" + std::string(eol) + possibleValues() + eol;
-        }
-        text = setIniValue(text, "Input", key, formatPadBinding(g.pending.bindings[a]));
+        else
+            text = setIniValue(text, "Input", key, formatPadBinding(g.pending.bindings[a]));
     }
     if (writeTextFile(g.iniPath, text)) BMX_LOG_INFO("controls: pad layout saved to BmxSplitscreen.ini");
     else BMX_LOG_WARN("controls: could not save the pad layout to BmxSplitscreen.ini");
@@ -158,10 +163,15 @@ int __cdecl onHandler(int event, int a, int b, int c) {
 
     mask = savedMask;
     g.capturing = false;
-    g.pending.bindings[row].setFirst(pressed);
+    const PadLayout before = g.pending;
+    g.pending.rebind(static_cast<PadAction>(row), pressed);
     showRow(row);
-    BMX_LOG_INFO("controls: %s = %s", padActionKey(static_cast<PadAction>(row)),
-                 formatPadBinding(g.pending.bindings[row]).c_str());
+    for (int a = 0; a < kPadActions; ++a) {
+        if (g.pending.bindings[a] == before.bindings[a]) continue;
+        if (a < kScreenPadActions && a != row) showRow(a);
+        BMX_LOG_INFO("controls: %s = %s", padActionKey(static_cast<PadAction>(a)),
+                     formatPadBinding(g.pending.bindings[a]).c_str());
+    }
     return result;
 }
 

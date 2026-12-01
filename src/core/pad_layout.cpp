@@ -80,12 +80,51 @@ PadInputs PadBinding::mask() const {
     return m;
 }
 
-void PadBinding::setFirst(int input) {
+void PadBinding::add(int input) {
+    if (count < kMaxInputs && !(mask() & (PadInputs{1} << input))) inputs[count++] = static_cast<int8_t>(input);
+}
+
+void PadBinding::remove(int input) {
     PadBinding b;
-    b.inputs[b.count++] = static_cast<int8_t>(input);
-    for (int i = 0; i < count && b.count < kMaxInputs; ++i)
-        if (inputs[i] != input) b.inputs[b.count++] = inputs[i];
+    for (int i = 0; i < count; ++i)
+        if (inputs[i] != input) b.add(inputs[i]);
     *this = b;
+}
+
+bool PadBinding::replace(int from, int to) {
+    if (!(mask() & (PadInputs{1} << from))) return false;
+    PadBinding b;
+    for (int i = 0; i < count; ++i) {
+        if (inputs[i] == from) b.add(to);
+        else if (inputs[i] != to) b.add(inputs[i]);
+    }
+    *this = b;
+    return true;
+}
+
+void PadLayout::rebind(PadAction action, int input) {
+    PadBinding& own = (*this)[action];
+    const int old = own.count ? own.inputs[0] : -1;
+    if (old == input) return;
+
+    // The action's extra inputs in the default layout stay bound to it.
+    const PadBinding base = defaults()[action];
+    bool kept = false;
+    for (int i = 1; i < base.count; ++i)
+        if (base.inputs[i] == old) kept = true;
+    const bool released = old >= 0 && !kept;
+
+    for (int a = 0; a < kPadActions; ++a) {
+        if (a == static_cast<int>(action)) continue;
+        if (released) bindings[a].replace(input, old);
+        else bindings[a].remove(input);
+    }
+
+    PadBinding b;
+    b.add(input);
+    if (kept) b.add(old);
+    for (int i = 1; i < own.count; ++i) b.add(own.inputs[i]);
+    own = b;
 }
 
 PadLayout PadLayout::defaults() {

@@ -63,8 +63,13 @@ struct PadBinding {
 
     PadInputs mask() const;
     bool operator==(const PadBinding& other) const;
-    // Makes `input` the first input, keeping the others after it.
-    void setFirst(int input);
+    // Adds `input` at the end, unless the binding has it or is full.
+    void add(int input);
+    // Removes `input`.
+    void remove(int input);
+    // Puts `to` in place of `from`; true when the binding had `from`. A `to`
+    // the binding already had elsewhere is dropped there.
+    bool replace(int from, int to);
 };
 
 struct PadLayout {
@@ -72,6 +77,14 @@ struct PadLayout {
 
     PadBinding& operator[](PadAction a) { return bindings[static_cast<int>(a)]; }
     const PadBinding& operator[](PadAction a) const { return bindings[static_cast<int>(a)]; }
+
+    // Binds `input` to `action` in place of the action's first input, as the
+    // controller options screen does. The action's extra inputs in the default
+    // layout (the left stick on the directions, the triggers on up and down)
+    // are never replaced: when the first input is one of them it stays as an
+    // extra. Another action that had `input` gets the replaced input instead,
+    // so the two swap, or loses `input` when the replaced one stays.
+    void rebind(PadAction action, int input);
 
     // The layout used for every action the ini does not set.
     static PadLayout defaults();
