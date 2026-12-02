@@ -72,6 +72,7 @@ constexpr uint32_t kElemText = 0xD8, kElemTextSize = 0xDC;  // element: text mem
 struct Copy {
     bool used = false;
     bool ready = false;
+    uint8_t returnStep = 0;  // step this copy opens on (0 rider, 1 bike, 2 style)
     std::array<uint8_t, addr::kSelectStateSize> state{};
     std::array<uint8_t, 0x10> callbacks{};
     std::array<uint8_t, addr::kSelectImagesSize> images{};
@@ -85,6 +86,8 @@ struct Copy {
 struct State {
     bool active = false;     // the multiplayer select screen is up
     bool levelStep = false;  // player 1 is on the level step or past it, his screen alone
+    bool forwarding = false; // re-entry guard when dispatching a copy through fn::SelectHandler
+    uint8_t returnStep = 0;  // kSelectReturnStep captured on SelectEnter (0 fresh, 1 bike, 2 style, 3 level)
     int live = 0;            // the copy in the game's memory
     int leaving = -1;        // a player who backed out of his rider, removed after his turn
     std::array<Copy, kMaxCopies> copy{};
@@ -257,6 +260,13 @@ void createCopy(int slot) {
     for (uintptr_t image : addr::kSelectCardImages)
         std::memset(&c.state[image - addr::kSelectState], 0, sizeof(uintptr_t));
     std::memset(&c.state[addr::kSelectStep - addr::kSelectState], 0xFF, sizeof(int));
+    if (g.returnStep != 0 && (g.pickedMask & (1ull << slot))) {
+        // Match player 1's return step: gear up (1 bike / 2 style), or style (2)
+        // when player 1 backed out from level select (3).
+        c.returnStep = g.returnStep == 3 ? 2 : g.returnStep;
+    } else {
+        c.returnStep = 0;
+    }
     uintptr_t next = fn::SelectFirstStep;
     std::memcpy(&c.callbacks[addr::kScreenStep - addr::kSelectCallbacks], &next, sizeof next);
     c.elements = g.pristineElements;
@@ -309,7 +319,13 @@ void destroyCopies() {
 // up.
 void removePlayer(int slot) {
     destroyCopy(slot);
-    for (int s = slot; s + 1 < kMaxCopies; ++s) std::swap(g.copy[s], g.copy[s + 1]);
+    for (int s = slot; s + 1 < kMaxCopies; ++s) {
+        std::swap(g.copy[s], g.copy[s + 1]);
+        std::memcpy(&g.picked[3 * s], &g.picked[3 * (s + 1)], 3);
+        if (g.pickedMask & (1ull << (s + 1))) g.pickedMask |= 1ull << s;
+        else g.pickedMask &= ~(1ull << s);
+    }
+    g.pickedMask &= ~(1ull << (kMaxCopies - 1));
     frontend::leave(slot);
 }
 
@@ -460,11 +476,23 @@ bool everyoneReady() {
     return true;
 }
 
+// Dispatches a select event through fn::SelectHandler so any hooks installed
+// after this mod also see players 2 and up, while avoiding re-entering our own
+// multiplayer coordinator.
+int dispatchHandler(int event, int a, int b, int c) {
+    const bool prev = g.forwarding;
+    g.forwarding = true;
+    const int result = reinterpret_cast<GuiHandlerFn>(fn::SelectHandler)(event, a, b, c);
+    g.forwarding = prev;
+    return result;
+}
+
 // Sends a menu event to the copy swapped in. A ready player is past his last
 // step, where only back does something, as on the game's level step.
 int press(int slot, int event, int a, int b, int c) {
     if (g.copy[slot].ready && event != guievent::kBack) return 1;
-    return g_selectHandler.original(event, a, b, c);
+    if (slot == 0) return g_selectHandler.original(event, a, b, c);
+    return dispatchHandler(event, a, b, c);
 }
 
 // Joins new players with what confirms on the game's select (confirm or
@@ -489,9 +517,21 @@ void tickCopies() {
         int events[MenuButtons::kMaxEvents];
         const int count = g.copy[slot].buttons.update(bits, events);
         const uint8_t returnStep = global<uint8_t>(addr::kSelectReturnStep);
-        global<uint8_t>(addr::kSelectReturnStep) = 0;
+        const uint8_t copyReturn = g.copy[slot].returnStep;
+        const bool swappedCfg = copyReturn != 0 && (g.pickedMask & (1ull << slot)) != 0;
+        uint8_t savedCfg[3] = {};
+        if (swappedCfg) {
+            uint8_t* cfg = playerConfig(0);
+            std::memcpy(savedCfg, cfg + 3, 3);
+            std::memcpy(cfg + 3, &g.picked[3 * slot], 3);
+        }
+        global<uint8_t>(addr::kSelectReturnStep) = copyReturn;
         for (int i = 0; i < count && g.copy[slot].used; ++i) press(slot, events[i], 0, 0, 0);
-        if (g.copy[slot].used) g_selectHandler.original(guievent::kTick, 0, 0, 0);
+        if (g.copy[slot].used) dispatchHandler(guievent::kTick, 0, 0, 0);
+        if (g.copy[slot].used) g.copy[slot].returnStep = global<uint8_t>(addr::kSelectReturnStep);
+        if (swappedCfg) {
+            std::memcpy(playerConfig(0) + 3, savedCfg, 3);
+        }
         global<uint8_t>(addr::kSelectReturnStep) = returnStep;
     }
     swapTo(0);
@@ -518,9 +558,11 @@ bool sharing() { return !g.levelStep; }
 // SelectEnter: multiplayer opens the shared screen; LEVEL SELECT after a run
 // opens on the level step.
 int __cdecl onSelectEnter() {
+    const uint8_t returnStep = global<uint8_t>(addr::kSelectReturnStep);
     g.active = frontend::multiplayer();
     g.elementCount = 0;
-    g.levelStep = global<uint8_t>(addr::kSelectReturnStep) == 3;
+    g.returnStep = returnStep;
+    g.levelStep = returnStep == 3;
     if (g.active) {
         input::watchPads();
     }
@@ -530,6 +572,7 @@ int __cdecl onSelectEnter() {
 // SelectHandler: the screen's first event records it as just made; then
 // every copy is drawn and ticked, and the pad events go to player 1's copy.
 int __cdecl onSelectHandler(int event, int a, int b, int c) {
+    if (g.forwarding) return g_selectHandler.original(event, a, b, c);
     if (!g.active) return g_selectHandler.original(event, a, b, c);
     if (g.elementCount == 0) notePristine();
     if (!sharing()) return g_selectHandler.original(event, a, b, c);

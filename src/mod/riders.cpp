@@ -93,9 +93,16 @@ void keepShadow(int player) {
     s.valid = models && s.models[0] && *reinterpret_cast<void**>(s.bytes + 8);
 }
 
-// Creates player `player`'s rider in a slot and keeps his shadow.
+bool g_creatingExtra = false;
+
+// Creates player `player`'s rider in a slot and keeps his shadow. Calls through
+// fn::CreateRider with a re-entry guard so hooks installed after this mod also
+// run for players 3 and up.
 int createInSlot(int player, int slot, int character, int outfit, int bike) {
-    const int result = g_createRider.original(slot, character, outfit, bike);
+    const bool prev = g_creatingExtra;
+    g_creatingExtra = true;
+    const int result = reinterpret_cast<CreateRiderFn>(fn::CreateRider)(slot, character, outfit, bike);
+    g_creatingExtra = prev;
     if (result) keepShadow(player);
     return result;
 }
@@ -103,6 +110,7 @@ int createInSlot(int player, int slot, int character, int outfit, int bike) {
 // CreateRider: keeps each rider's shadow; riders 3 and up are made right
 // after rider 2, in his slot, so the level start loads their models too.
 int __cdecl onCreateRider(int slot, int character, int outfit, int bike) {
+    if (g_creatingExtra) return g_createRider.original(slot, character, outfit, bike);
     const int result = g_createRider.original(slot, character, outfit, bike);
     if (result && slot >= 0 && slot < 2) keepShadow(slot);
     if (result && slot == 1 && g.forcing) extras::createAll(frontend::players(), &createInSlot);
