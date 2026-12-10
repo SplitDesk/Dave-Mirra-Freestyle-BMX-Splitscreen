@@ -141,8 +141,8 @@ int __cdecl onTick() {
     const bool modRow = row == kSplitRow || row == kPerformanceRow || row == kCollisionRow;
     if (modRow) {
         const int turn = global<uint8_t>(addr::kCurrentTurnPlayer);
-        const int step = ControllerCheck(turn, gamebits::kRight, kNowMode)  ? 1
-                         : ControllerCheck(turn, gamebits::kLeft, kNowMode) ? -1
+        const int step = ControllerCheck(turn, gameinput::kRight, kNowMode)  ? 1
+                         : ControllerCheck(turn, gameinput::kLeft, kNowMode) ? -1
                                                                              : 0;
         if (step != 0) {
             if (row == kSplitRow) {

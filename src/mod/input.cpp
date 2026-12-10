@@ -26,7 +26,7 @@ constexpr uint32_t kCtlAnalog = 0x18;   // float stick x, y, x2, y2
 
 // Esc and Enter reach a player on a pad from the keyboard while his pad is
 // disconnected, so the in-game menus can be left.
-constexpr uint32_t kMenuKeys = gamebits::kEsc | gamebits::kEnter;
+constexpr uint32_t kMenuKeys = gameinput::kEsc | gameinput::kEnter;
 
 // kGameState while the attract demo plays.
 constexpr uint8_t kGameStateDemo = 4;
@@ -246,18 +246,18 @@ uint32_t __cdecl onControllerUpdate() {
     }
 
     auto passStart = [&](int player) {
-        bits[0] |= gamebits::kStart;
+        bits[0] |= gameinput::kPause;
         if (!g.pauseLogged) {
             g.pauseLogged = true;
             BMX_LOG_INFO("input: player %d pressed Start, passed to player 1 (pause)", player + 1);
         }
     };
     for (int slot = 1; slot < addr::kControllersInExe; ++slot)
-        if ((bits[slot] & gamebits::kStart) && !(g.lastWritten[slot] & gamebits::kStart)) passStart(slot);
+        if ((bits[slot] & gameinput::kPause) && !(g.lastWritten[slot] & gameinput::kPause)) passStart(slot);
     for (int player = addr::kControllersInExe; player < kMaxPlayers; ++player) {
         uint32_t pad = 0;
         menuPad(player, pad);
-        if ((pad & gamebits::kStart) && !(g.extraPad[player] & gamebits::kStart)) passStart(player);
+        if ((pad & gameinput::kPause) && !(g.extraPad[player] & gameinput::kPause)) passStart(player);
         g.extraPad[player] = pad;
     }
 

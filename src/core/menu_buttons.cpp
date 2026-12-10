@@ -8,7 +8,7 @@ namespace {
 
 // A held direction repeats after 20 frames, then every 5th frame.
 constexpr int kRepeatDelay = 0x14, kRepeatEvery = 5;
-constexpr uint32_t kDirections = gamebits::kUp | gamebits::kDown | gamebits::kLeft | gamebits::kRight;
+constexpr uint32_t kDirections = gameinput::kUp | gameinput::kDown | gameinput::kLeft | gameinput::kRight;
 
 struct ButtonEvent {
     uint32_t mask;
@@ -17,10 +17,10 @@ struct ButtonEvent {
 // The buttons of each event, as the game maps them; Enter and Esc are the
 // keyboard's confirm and back.
 constexpr ButtonEvent kButtons[] = {
-    {gamebits::kStart, guievent::kStart},  {gamebits::kCross | gamebits::kEnter, guievent::kConfirm},
-    {gamebits::kCircle, guievent::kCircle}, {gamebits::kTriangle | gamebits::kEsc, guievent::kBack},
-    {gamebits::kL1, guievent::kL1},         {gamebits::kR1, guievent::kR1},
-    {gamebits::kL2, guievent::kL2},         {gamebits::kR2, guievent::kR2},
+    {gameinput::kPause, guievent::kStart},  {gameinput::kJump | gameinput::kEnter, guievent::kConfirm},
+    {gameinput::kModifier, guievent::kCircle}, {gameinput::kGrind | gameinput::kEsc, guievent::kBack},
+    {gameinput::kSpinLeft, guievent::kL1},         {gameinput::kSpinRight, guievent::kR1},
+    {gameinput::kL2, guievent::kL2},         {gameinput::kR2, guievent::kR2},
 };
 }  // namespace
 

@@ -22,11 +22,11 @@ struct ActionInfo {
 };
 
 constexpr ActionInfo kActions[kPadActions] = {
-    {"Up", gamebits::kUp},          {"Down", gamebits::kDown},       {"Left", gamebits::kLeft},
-    {"Right", gamebits::kRight},    {"Jump", gamebits::kCross},      {"Trick", gamebits::kSquare},
-    {"Modifier", gamebits::kCircle}, {"Grind", gamebits::kTriangle}, {"SpinLeft", gamebits::kL1},
-    {"SpinRight", gamebits::kR1},   {"Pause", gamebits::kStart},     {"L2", gamebits::kL2},
-    {"R2", gamebits::kR2},          {"Select", gamebits::kSelect},
+    {"Up", gameinput::kUp},          {"Down", gameinput::kDown},       {"Left", gameinput::kLeft},
+    {"Right", gameinput::kRight},    {"Jump", gameinput::kJump},      {"Trick", gameinput::kTrick},
+    {"Modifier", gameinput::kModifier}, {"Grind", gameinput::kGrind}, {"SpinLeft", gameinput::kSpinLeft},
+    {"SpinRight", gameinput::kSpinRight},   {"Pause", gameinput::kPause},     {"L2", gameinput::kL2},
+    {"R2", gameinput::kR2},          {"Select", gameinput::kSelect},
 };
 
 bool equalsNoCase(std::string_view a, std::string_view b) {

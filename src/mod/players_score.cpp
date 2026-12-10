@@ -52,8 +52,8 @@ constexpr uint32_t kWinnerColour = 0xE0A040;  // RUN FINISHED's highlighted scor
 // How RUN FINISHED's tick reads the pads (0x41AD12): an item is picked with
 // Cross, Enter or Start from any rider; the turn rider's L1 + Start takes a
 // screenshot.
-constexpr uint32_t kPick = gamebits::kCross | gamebits::kEnter, kPickStart = gamebits::kStart;
-constexpr uint32_t kScreenshot = gamebits::kL1;
+constexpr uint32_t kPick = gameinput::kJump | gameinput::kEnter, kPickStart = gameinput::kPause;
+constexpr uint32_t kScreenshot = gameinput::kSpinLeft;
 constexpr int kNowMode = 0, kScreenshotMode = 2;  // the ControllerCheck modes it passes
 constexpr int kPickedSound = 0x7D2;               // played when an item is picked (0x41AF9B)
 constexpr int kMoveSound = 2000;                  // the menus' move sound
@@ -167,8 +167,8 @@ void __cdecl createScreen(int show) {
 
 int __cdecl tickScreen() {
     const int turn = global<uint8_t>(addr::kCurrentTurnPlayer);
-    const int step = ControllerCheck(turn, gamebits::kRight, kNowMode)  ? 1
-                     : ControllerCheck(turn, gamebits::kLeft, kNowMode) ? -1
+    const int step = ControllerCheck(turn, gameinput::kRight, kNowMode)  ? 1
+                     : ControllerCheck(turn, gameinput::kLeft, kNowMode) ? -1
                                                                          : 0;
     if (step != 0 && pages() > 1) {
         g.page = (g.page + step + pages()) % pages();

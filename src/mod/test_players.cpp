@@ -48,12 +48,12 @@ bool enabled() { return g.enabled; }
 uint32_t buttons(int device) {
     if (!g.enabled || !isTestDevice(device)) return 0;
     const uint8_t state = global<uint8_t>(addr::kGameState);
-    if (state == kFrontEnd) return (GetTickCount() / kPulseMs) % 2 ? gamebits::kCross : 0;
+    if (state == kFrontEnd) return (GetTickCount() / kPulseMs) % 2 ? gameinput::kJump : 0;
     if (state != kRiding) return 0;
     const int delay = (indexOf(device) + 1) * kDelayFrames;
     if (delay > g.recorded) return 0;
     const uint32_t bits = g.history[(g.head - delay + kHistory) % kHistory];
-    return bits & ~(gamebits::kStart | gamebits::kSelect);
+    return bits & ~(gameinput::kPause | gameinput::kSelect);
 }
 
 void recordPlayer1(uint32_t bits) {
