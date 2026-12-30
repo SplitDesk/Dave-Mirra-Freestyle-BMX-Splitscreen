@@ -118,6 +118,14 @@ inline constexpr uintptr_t kLevel             = 0x0056B614;  // uint8 park 0..11
 // bikePhysics* per slot, filled modulo 2 (CreateBikePhysics 0x452E80).
 inline constexpr uintptr_t kBikePhysicsTable  = 0x00574BC4;  // void*[2]
 inline constexpr uintptr_t kBikePhysicsCount  = 0x00574CA4;  // int next slot (0..1)
+// Per-slot RenderWare bone-handle caches used by ActorBonePosPose/Pos/Length
+// (0x464B50, 0x464D10, 0x464EA0), indexed by kActiveCameraCtl (0..1).
+inline constexpr uintptr_t kBikeBoneCacheInit   = 0x005DA1E8;  // uint32[2] initialised flags
+inline constexpr uintptr_t kBikeBoneCache       = 0x005DA1F0;  // uint32[2][10] bike bone handles
+inline constexpr uint32_t  kBikeBoneCacheStride = 40;
+inline constexpr uintptr_t kRiderBoneCacheInit  = 0x005DA240;  // uint32[2] initialised flags
+inline constexpr uintptr_t kRiderBoneCache      = 0x005DA248;  // uint32[2][15] rider bone handles
+inline constexpr uint32_t  kRiderBoneCacheStride = 60;
 
 // ------------------------------------------------------------------ sound --
 // Looping 3-D sound sources per rider slot (bmxsound.c), updated each frame
@@ -565,6 +573,11 @@ inline constexpr int       kRwStateZWrite       = 6;           // D3DRENDERSTATE
 // Per frame: poses the active camera rider's bike and body only.
 inline constexpr uintptr_t PoseActiveRider      = 0x004659E0;
 inline constexpr uintptr_t PoseActor            = 0x004654B0;  // (actor) skeleton from the animation, then model transform
+// Bone-handle queries that index kRiderBoneCache / kBikeBoneCache by
+// kActiveCameraCtl instead of the actor's owning rider slot.
+inline constexpr uintptr_t ActorBonePosPose     = 0x00464B50;  // (actor, bone, inVec, outVec) poses then queries bone
+inline constexpr uintptr_t ActorBonePos         = 0x00464D10;  // (actor, bone, inVec, outVec) queries bone position
+inline constexpr uintptr_t ActorBoneLength      = 0x00464EA0;  // (actor, bone) -> float bone vector length
 // (actor) set or clear the actor's visibility bit and enable or disable its
 // model object (0x487600).
 inline constexpr uintptr_t ActorShow            = 0x00475A30;

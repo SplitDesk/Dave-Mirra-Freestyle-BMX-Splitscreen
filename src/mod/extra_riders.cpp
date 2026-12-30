@@ -33,6 +33,10 @@ constexpr Region kRegions[] = {
     {addr::kPlayerDefs + kSlot * addr::kPlayerDefSize, addr::kPlayerDefSize},
     {addr::kControllerArray + kSlot * addr::kControllerStride, addr::kControllerStride},
     {addr::kBikePhysicsTable + kSlot * sizeof(void*), sizeof(void*)},
+    {addr::kBikeBoneCacheInit + kSlot * sizeof(uint32_t), sizeof(uint32_t)},
+    {addr::kBikeBoneCache + kSlot * addr::kBikeBoneCacheStride, addr::kBikeBoneCacheStride},
+    {addr::kRiderBoneCacheInit + kSlot * sizeof(uint32_t), sizeof(uint32_t)},
+    {addr::kRiderBoneCache + kSlot * addr::kRiderBoneCacheStride, addr::kRiderBoneCacheStride},
 };
 
 constexpr size_t slotDataSize() {
@@ -118,6 +122,8 @@ void createAll(int players, CreateFn create) {
         // entries, where the game would use a third definition and player 1's
         // bike physics; the counts are restored after.
         load(g.parked);
+        global<uint32_t>(addr::kBikeBoneCacheInit + kSlot * sizeof(uint32_t)) = 0;
+        global<uint32_t>(addr::kRiderBoneCacheInit + kSlot * sizeof(uint32_t)) = 0;
         uint8_t pick[3] = {p1[3], p1[4], p1[5]};
         riderselect::pickOf(playerOf(k), pick);
         uint8_t* cfg = reinterpret_cast<uint8_t*>(kSlotConfig);

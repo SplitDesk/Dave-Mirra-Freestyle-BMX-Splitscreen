@@ -46,6 +46,11 @@ hook::Hook<VoidFn> g_replaysDestroy;
 hook::Hook<IntFn> g_getSessionMode;
 hook::Hook<uint32_t(__cdecl*)(int)> g_turnSystem;
 hook::Hook<VoidFn> g_poseActiveRider;
+using BonePosFn = void(__cdecl*)(void* actor, uint32_t bone, void* inVec, void* outVec);
+using BoneLenFn = float(__cdecl*)(void* actor, uint32_t bone);
+hook::Hook<BonePosFn> g_bonePosPose;
+hook::Hook<BonePosFn> g_bonePos;
+hook::Hook<BoneLenFn> g_boneLength;
 using CreateRiderFn = int(__cdecl*)(int slot, int character, int outfit, int bike);
 hook::Hook<CreateRiderFn> g_createRider;
 hook::Hook<VoidFn> g_ridersUpdate;
@@ -335,6 +340,8 @@ void __cdecl onReplaysDestroy() {
     if (secondActive()) {
         riderCount() = 1;
         g.active = false;
+        global<uint32_t>(addr::kBikeBoneCacheInit + sizeof(uint32_t)) = 0;
+        global<uint32_t>(addr::kRiderBoneCacheInit + sizeof(uint32_t)) = 0;
         extras::levelEnd();
         BMX_LOG_INFO("riders: level shutdown, rider 2 removed");
     }
@@ -413,6 +420,44 @@ void poseRider(int slot) {
     if (body) PoseActor(body);
 }
 
+// Returns the rider slot (0 or 1) that owns `actor`, or -1 when unknown.
+int slotForActor(const void* actor) {
+    if (!actor || !secondActive()) return -1;
+    for (int slot = 0; slot < 2; ++slot) {
+        const uint8_t* r = riderState(slot);
+        if (actor == *reinterpret_cast<void* const*>(r + addr::rider::kRiderActor) ||
+            actor == *reinterpret_cast<void* const*>(r + addr::rider::kBikeActor))
+            return slot;
+    }
+    return -1;
+}
+
+// ActorBonePosPose / ActorBonePos / ActorBoneLength look up the bone-handle
+// cache by kActiveCameraCtl (always 0 during RidersUpdate), causing rider 2+
+// to read/write rider 1's cached bone handles. Switch kActiveCameraCtl to the
+// actor's owning slot for the call.
+template <hook::Hook<BonePosFn>& H>
+void __cdecl onBonePos(void* actor, uint32_t bone, void* inVec, void* outVec) {
+    const int slot = slotForActor(actor);
+    if (slot < 0) return H.original(actor, bone, inVec, outVec);
+    uint8_t& active = global<uint8_t>(addr::kActiveCameraCtl);
+    const uint8_t saved = active;
+    active = static_cast<uint8_t>(slot);
+    H.original(actor, bone, inVec, outVec);
+    active = saved;
+}
+
+float __cdecl onBoneLength(void* actor, uint32_t bone) {
+    const int slot = slotForActor(actor);
+    if (slot < 0) return g_boneLength.original(actor, bone);
+    uint8_t& active = global<uint8_t>(addr::kActiveCameraCtl);
+    const uint8_t saved = active;
+    active = static_cast<uint8_t>(slot);
+    const float result = g_boneLength.original(actor, bone);
+    active = saved;
+    return result;
+}
+
 // PoseActiveRider: the game poses only the rider whose camera is active; the
 // others are posed too.
 void __cdecl onPoseActiveRider() {
@@ -488,6 +533,9 @@ bool install() {
     ok &= g_getSessionMode.install(fn::GetSessionMode, &onGetSessionMode, "GetSessionMode");
     ok &= g_turnSystem.install(fn::TurnSystem, &onTurnSystem, "TurnSystem");
     ok &= g_poseActiveRider.install(fn::PoseActiveRider, &onPoseActiveRider, "PoseActiveRider");
+    ok &= g_bonePosPose.install(fn::ActorBonePosPose, &onBonePos<g_bonePosPose>, "ActorBonePosPose");
+    ok &= g_bonePos.install(fn::ActorBonePos, &onBonePos<g_bonePos>, "ActorBonePos");
+    ok &= g_boneLength.install(fn::ActorBoneLength, &onBoneLength, "ActorBoneLength");
     ok &= g_createRider.install(fn::CreateRider, &onCreateRider, "CreateRider");
     ok &= g_ridersUpdate.install(fn::RidersUpdate, &onRidersUpdate, "RidersUpdate");
     ok &= g_shadowCompute.install(fn::ShadowDraw, &onShadowCompute, "ShadowCompute");
