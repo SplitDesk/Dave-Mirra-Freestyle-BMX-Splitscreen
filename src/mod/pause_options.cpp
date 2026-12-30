@@ -13,6 +13,7 @@
 #include "mod/rider_collision.hpp"
 #include "mod/riders.hpp"
 #include "mod/splitscreen.hpp"
+#include "mod/start_menu.hpp"
 #include "mod/view_culling.hpp"
 
 namespace bmx::pauseoptions {
@@ -49,6 +50,9 @@ constexpr int kHintsLabelText = 5, kHintsLabelMovedTo = 9;
 constexpr int kSplitLabelText = 6, kCollisionLabelText = 7, kPerformanceLabelText = 10;
 constexpr uint16_t kNoText = 0xFFFF;
 
+bool showSharedRows() { return !(startmenu::inPlayerMenu() && startmenu::currentPlayer() > 0); }
+int rowCount() { return showSharedRows() ? kRows : 2; }
+
 // The tutorial hints' HUD element and its "no hint" value (0x415EB4).
 constexpr int kHudTips = 0x0A;
 constexpr uint8_t kNoTip = 0xFF;
@@ -80,7 +84,7 @@ hook::Hook<IntFn> g_tick;
 std::wstring g_iniPath;
 
 uint16_t* menuTexts() { return reinterpret_cast<uint16_t*>(addr::kMenuTexts); }
-int rowY(int row) { return kRowsMiddleY - kRows * kRowStep / 2 + row * kRowStep; }
+int rowY(int row) { return kRowsMiddleY - rowCount() * kRowStep / 2 + row * kRowStep; }
 
 // Makes a row's value text again, as 0x416060 does the game's.
 void showValue(int row, const char* value) {
@@ -108,26 +112,33 @@ void save(const char* section, const char* key, const char* value) {
         BMX_LOG_WARN("pauseoptions: could not save %s.%s to BmxSplitscreen.ini", section, key);
 }
 
-// OptionsCreate: six rows, with audio options moved down for the mod's rows.
+// OptionsCreate: Player 1 (and single player) gets all six rows; Players 2+
+// in splitscreen get only their per-player rows (camera type, tutorial hints).
 void __cdecl onCreate(int show) {
-    if (show) gameScreen()->itemCount = kRows;
+    const bool shared = showSharedRows();
+    if (show) gameScreen()->itemCount = static_cast<uint8_t>(rowCount());
     g_create.original(show);
     if (!show) return;
     uint16_t* texts = menuTexts();
-    texts[kTitleMovedTo] = texts[kTitleText];
-    texts[kCameraLabelMovedTo] = texts[kCameraLabelText];
-    texts[kHintsLabelMovedTo] = texts[kHintsLabelText];
+    if (shared) {
+        texts[kTitleMovedTo] = texts[kTitleText];
+        texts[kCameraLabelMovedTo] = texts[kCameraLabelText];
+        texts[kHintsLabelMovedTo] = texts[kHintsLabelText];
+    }
     TextDestroy(texts[kGameAudioRow]);
-    const char* audio = GetString(kAudioString);
-    const int audioX = kCentreX - TextWidth(audio, kFont) / 2;
-    texts[kAudioRow] = TextCreate(1, kFont, audio, audioX, rowY(kAudioRow), kTextColour, 0);
-    texts[kSplitRow] = texts[kPerformanceRow] = texts[kCollisionRow] = kNoText;
-    showLabel(kSplitLabelText, kSplitRow, kSplitLabel);
-    showLabel(kPerformanceLabelText, kPerformanceRow, kPerformanceLabel);
-    showLabel(kCollisionLabelText, kCollisionRow, kCollisionLabel);
-    showSplitMode();
-    showPerformance();
-    showCollision();
+    texts[kGameAudioRow] = kNoText;
+    if (shared) {
+        const char* audio = GetString(kAudioString);
+        const int audioX = kCentreX - TextWidth(audio, kFont) / 2;
+        texts[kAudioRow] = TextCreate(1, kFont, audio, audioX, rowY(kAudioRow), kTextColour, 0);
+        texts[kSplitRow] = texts[kPerformanceRow] = texts[kCollisionRow] = kNoText;
+        showLabel(kSplitLabelText, kSplitRow, kSplitLabel);
+        showLabel(kPerformanceLabelText, kPerformanceRow, kPerformanceLabel);
+        showLabel(kCollisionLabelText, kCollisionRow, kCollisionLabel);
+        showSplitMode();
+        showPerformance();
+        showCollision();
+    }
 }
 
 // OptionsTick: left and right on the mod's rows change their setting, as on
@@ -138,7 +149,8 @@ void __cdecl onCreate(int show) {
 int __cdecl onTick() {
     GameScreen* screen = gameScreen();
     const uint8_t row = screen->selected;
-    const bool modRow = row == kSplitRow || row == kPerformanceRow || row == kCollisionRow;
+    const bool shared = showSharedRows();
+    const bool modRow = shared && (row == kSplitRow || row == kPerformanceRow || row == kCollisionRow);
     if (modRow) {
         const int turn = global<uint8_t>(addr::kCurrentTurnPlayer);
         const int step = ControllerCheck(turn, gameinput::kRight, kNowMode)  ? 1
@@ -164,10 +176,10 @@ int __cdecl onTick() {
         }
     }
     constexpr int kGameOtherRow = 3;
-    screen->selected = row == kAudioRow ? kGameAudioRow : modRow ? kGameOtherRow : row;
+    screen->selected = (shared && row == kAudioRow) ? kGameAudioRow : modRow ? kGameOtherRow : row;
     const int acted = g_tick.original();
     screen->selected = row;
-    if (acted) shareWithPlayers();
+    if (acted && !startmenu::inPlayerMenu()) shareWithPlayers();
     return acted;
 }
 

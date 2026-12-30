@@ -135,6 +135,9 @@
     <ClCompile Include="src\mod\splitscreen.cpp">
       <Filter>mod</Filter>
     </ClCompile>
+    <ClCompile Include="src\mod\start_menu.cpp">
+      <Filter>mod</Filter>
+    </ClCompile>
     <ClCompile Include="src\mod\test_players.cpp">
       <Filter>mod</Filter>
     </ClCompile>
@@ -261,6 +264,9 @@
       <Filter>mod</Filter>
     </ClInclude>
     <ClInclude Include="src\mod\splitscreen.hpp">
+      <Filter>mod</Filter>
+    </ClInclude>
+    <ClInclude Include="src\mod\start_menu.hpp">
       <Filter>mod</Filter>
     </ClInclude>
     <ClInclude Include="src\mod\test_players.hpp">

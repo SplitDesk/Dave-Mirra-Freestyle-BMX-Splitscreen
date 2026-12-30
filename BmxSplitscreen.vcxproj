@@ -140,6 +140,7 @@ if defined BMXSS_GAME_DIR copy /Y "$(TargetPath)" "%BMXSS_GAME_DIR%\" &amp;&amp;
     <ClCompile Include="src\mod\riders.cpp" />
     <ClCompile Include="src\mod\scoring.cpp" />
     <ClCompile Include="src\mod\splitscreen.cpp" />
+    <ClCompile Include="src\mod\start_menu.cpp" />
     <ClCompile Include="src\mod\test_players.cpp" />
     <ClCompile Include="src\mod\view_culling.cpp" />
   </ItemGroup>
@@ -184,6 +185,7 @@ if defined BMXSS_GAME_DIR copy /Y "$(TargetPath)" "%BMXSS_GAME_DIR%\" &amp;&amp;
     <ClInclude Include="src\mod\riders.hpp" />
     <ClInclude Include="src\mod\scoring.hpp" />
     <ClInclude Include="src\mod\splitscreen.hpp" />
+    <ClInclude Include="src\mod\start_menu.hpp" />
     <ClInclude Include="src\mod\test_players.hpp" />
     <ClInclude Include="src\mod\view_culling.hpp" />
   </ItemGroup>

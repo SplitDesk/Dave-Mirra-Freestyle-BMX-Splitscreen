@@ -16,6 +16,7 @@
 #include "mod/perf.hpp"
 #include "mod/rider_collision.hpp"
 #include "mod/riders.hpp"
+#include "mod/start_menu.hpp"
 #include "mod/view_culling.hpp"
 
 namespace bmx::split {
@@ -175,9 +176,13 @@ void logGameState() {
     }
 }
 
-// The in-game screen showing (pause, level intro, challenges, results and
-// so on), which shows on the whole screen.
-int fullScreenMenu() { return global<uint8_t>(addr::kGameScreen); }
+// The in-game screen showing (level intro, challenges, results and so on),
+// which shows on the whole screen. Per-player Start menus stay split.
+int fullScreenMenu() {
+    const int menu = global<uint8_t>(addr::kGameScreen);
+    if (menu != 0 && startmenu::isOpen(0)) return 0;
+    return menu;
+}
 
 // Splits the screen before each frame while every rider is on the course and
 // no in-game screen shows: lays the views out when needed, moves each extra

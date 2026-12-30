@@ -18,6 +18,7 @@
 #include "mod/render_state.hpp"
 #include "mod/rider_collision.hpp"
 #include "mod/splitscreen.hpp"
+#include "mod/start_menu.hpp"
 #include "mod/test_players.hpp"
 #include "mod/view_culling.hpp"
 
@@ -388,6 +389,7 @@ int __cdecl onGetSessionMode() {
 // open inside the run end.
 uint32_t __cdecl onTurnSystem(int event) {
     if (event != fn::kTurnRunEnd || !secondActive() || riderCount() < 2) return g_turnSystem.original(event);
+    startmenu::onRunEnd();
     playersscore::runOver();
     uint32_t result;
     {

@@ -23,6 +23,7 @@
 #include "mod/riders.hpp"
 #include "mod/scoring.hpp"
 #include "mod/splitscreen.hpp"
+#include "mod/start_menu.hpp"
 
 namespace bmx::hud {
 namespace {
@@ -117,6 +118,9 @@ using PoolFn = void(__cdecl*)(int type, int size, uint32_t bank, uint8_t** base,
 using AllocFn = uint32_t(__cdecl*)(int type, int size);
 using EnableFn = void(__cdecl*)(int element, uint32_t on);
 using HandleFn = uint32_t(__cdecl*)(uint32_t handle, uint32_t a, uint32_t b, uint32_t c, uint32_t d);
+using BoxCreateFn = uint16_t(__cdecl*)(int type, int x, int y, int w, int h, uint32_t argb);
+using ShowFn = void(__cdecl*)(uint32_t handle, int on);
+using DestroyFn = void(__cdecl*)(uint32_t handle);
 using HudSetFn = void(__cdecl*)(int id, void* data);
 
 hook::Hook<IntFn> g_overlayDrawA;
@@ -136,8 +140,12 @@ hook::Hook<VoidFn> g_overlayBeginB;
 hook::Hook<HandleFn> g_ovDestroy, g_ovShow, g_ovMove, g_ovSet1, g_ovSet2, g_ovSet3;
 hook::Hook<PoolFn> g_overlayPool;
 hook::Hook<IntFn> g_overlayInit;
+hook::Hook<IntFn> g_overlayFlip;
 
 const auto OverlayPool = reinterpret_cast<PoolFn>(fn::OverlayPool);
+const auto OverlayBoxCreate = reinterpret_cast<BoxCreateFn>(fn::OverlayBoxCreate);
+const auto OverlayShow = reinterpret_cast<ShowFn>(fn::OverlayShow);
+const auto OverlayDestroy = reinterpret_cast<DestroyFn>(fn::OverlayDestroy);
 const auto HudSet = reinterpret_cast<HudSetFn>(fn::HudSet);
 
 // ------------------------------------------------------------ bigger pools --
@@ -166,6 +174,8 @@ struct BiggerPool {
 BiggerPool g_biggerPools[] = {
     {0, 0, addr::kBoxPool, 16, std::min<int>(16 * kMaxPlayers, kHandleEntries)},
     {0, 1, addr::kGlyphPool, 128, static_cast<int>(kMaxPoolEntries)},
+    {1, 0, addr::kMenuBoxPool, 28, std::min<int>(28 * kMaxPlayers, kHandleEntries)},
+    {1, 1, addr::kMenuGlyphPool, 400, static_cast<int>(kMaxPoolEntries)},
 };
 
 // Sets the link of a primitive's tag.
@@ -209,6 +219,31 @@ void __cdecl onOverlayPool(int type, int size, uint32_t bank, uint8_t** base, ui
 int __cdecl onOverlayInit() {
     const int result = g_overlayInit.original();
     initBiggerPools();
+    return result;
+}
+
+// OverlayFlip: normally links only layer 0 (HUD pools) OR layer 1 (menu pools)
+// based on kOverlayLayer. While any player has a per-player Start menu open in
+// splitscreen, link BOTH layers into the ordering table so players without a
+// menu keep their HUD while players with a menu see their Start menu.
+int __cdecl onOverlayFlip() {
+    if (!startmenu::anyOpen()) return g_overlayFlip.original();
+    const uint32_t bank = global<uint8_t>(addr::kOverlayBank) & 1u;
+    const uint8_t savedLayer = global<uint8_t>(addr::kOverlayLayer);
+    global<uint8_t>(addr::kOverlayLayer) = 0;
+    const int result = g_overlayFlip.original();
+    global<uint8_t>(addr::kOverlayLayer) = savedLayer;
+    uint32_t* ot = global<uint32_t*>(addr::kOrderingTable);
+    if (ot) {
+        auto linkPool = [&](uintptr_t baseAddr, int count) {
+            uint8_t* first = reinterpret_cast<uint8_t*>(baseAddr + bank * count * kSpriteSize);
+            uint8_t* last = first + (count - 1) * kSpriteSize;
+            setNext(last, reinterpret_cast<void*>(*ot & 0x0FFFFFFFu));
+            *ot = (*ot & 0xF0000000u) | (static_cast<uint32_t>(reinterpret_cast<uintptr_t>(first)) & 0x0FFFFFFFu);
+        };
+        linkPool(addr::kMenuGlyphPool, 0x190);
+        linkPool(addr::kMenuBoxPool, 0x1C);
+    }
     return result;
 }
 
@@ -315,9 +350,12 @@ void __cdecl onOverlayBegin() {
     g_firstUsed = nullptr;
 }
 
-// The owner of a primitive: by the immediate ranges (in buffer order, as the
-// cursor only moves on), else by its pool entry.
-Owner ownerOf(const void* prim) {
+// The owner and pool layer of a primitive: by the immediate ranges (in buffer
+// order, as the cursor only moves on), else by its pool entry. `poolKey` is
+// set to 0..7 for pool entries (0..3 HUD layer, 4..7 menu layer) or -1 for
+// immediate primitives.
+Owner ownerOf(const void* prim, int* poolKey = nullptr) {
+    if (poolKey) *poolKey = -1;
     const uint8_t* p = static_cast<const uint8_t*>(prim);
     const auto a = reinterpret_cast<uintptr_t>(prim);
     const auto* ranges = g.ranges.data();
@@ -329,6 +367,7 @@ Owner ownerOf(const void* prim) {
         for (int bank = 0; bank < 2; ++bank) {
             const uint8_t* base = pool.base[bank];
             if (!base || p < base || p >= base + pool.count * kSpriteSize) continue;
+            if (poolKey) *poolKey = key;
             return g.owner[key][(p - base) / kSpriteSize];
         }
     }
@@ -378,11 +417,21 @@ uint32_t __cdecl onHandleCall(uint32_t handle, uint32_t a, uint32_t b, uint32_t 
 }
 
 // OverlayDrawPrim: each view draws its player's objects (view n follows
-// player n) and the shared ones; unsplit, player 1's.
+// player n) and the shared ones; unsplit, player 1's. When per-player Start
+// menus are active, views with a menu open draw only the menu layer (pool
+// keys 4..7) and immediate menu text, while views without a menu draw only the
+// HUD layer (pool keys 0..3) and immediate HUD text.
 void __cdecl onDrawPrim(void* prim) {
     if (g.filtering) {
-        const Owner o = ownerOf(prim);
-        if (o != kShared && o != (g.view > 0 ? g.view : 0)) return;
+        int poolKey = -1;
+        const Owner o = ownerOf(prim, &poolKey);
+        const int target = g.view > 0 ? g.view : 0;
+        if (o != kShared && o != target) return;
+        if (startmenu::anyOpen() && g.view >= 0 && poolKey >= 0) {
+            const bool menuPool = (poolKey >= 4);
+            const bool viewMenuOpen = startmenu::isOpen(g.view);
+            if (menuPool != viewMenuOpen) return;
+        }
     }
     g_drawPrim.original(prim);
 }
@@ -473,6 +522,12 @@ void create(int p) {
     for (int i = 0; i < kElements; ++i) hud.flags[i] = elementFlags(i) & ~1u;
     hud.ready = true;
     begin(p);
+    // Create this player's full-viewport menu dim box (same as HudLevelInit 0x4147E3)
+    // in pool (1, 0) so the Start menu dims his viewport just like Player 1's.
+    const uint16_t fade = OverlayBoxCreate(1, 0, 0, 640, 480, 0x11202020);
+    global<uint16_t>(kFadeBox) = fade;
+    if (fade != 0xFFFF) OverlayShow(fade, 1);
+    global<uint8_t>(kResetByte) = 0;
     runElements(kElemShow, 1, false);
     for (int i = 0; i < kElements; ++i) g_hudEnable.original(i, 0);
     for (int i = 0; i < kElements; ++i)
@@ -500,6 +555,11 @@ void destroyAll() {
         if (!g.hud[p].ready) continue;
         begin(p);
         runElements(kElemShow, 0, false);
+        const uint16_t fade = global<uint16_t>(kFadeBox);
+        if (fade != 0xFFFF) {
+            OverlayDestroy(fade);
+            global<uint16_t>(kFadeBox) = 0xFFFF;
+        }
         end();
         g.hud[p].ready = false;
     }
@@ -516,6 +576,7 @@ void __cdecl onHudLevelInit() {
 }
 
 void __cdecl onHudLevelShutdown() {
+    startmenu::closeAll();
     buttonicons::restoreOriginal();
     destroyAll();
     g.hudUp = false;
@@ -523,12 +584,13 @@ void __cdecl onHudLevelShutdown() {
 }
 
 // HudEnable: an element the game shows or hides on player 1's HUD is shown or
-// hidden on the other players' HUDs too, whose objects are their own.
+// hidden on the other players' HUDs too, whose objects are their own. Skip
+// propagating while a per-player Start menu is hiding/showing only its own HUD.
 void __cdecl onHudEnable(int i, uint32_t on) {
     const bool before = !hidden(i);
     g_hudEnable.original(i, on);
     const bool after = !hidden(i);
-    if (before == after || g.live != 0) return;
+    if (before == after || g.live != 0 || startmenu::inPlayerMenu()) return;
     for (int p = 1; p < kMaxPlayers; ++p) {
         if (!g.hud[p].ready) continue;
         begin(p);
@@ -668,7 +730,7 @@ void mapItems(uint32_t* items, int count, int verts) {
         const size_t index = g_itemIndex++;
         if (n == 0) continue;
         AxisFit fx = fitAxisRange(minX, maxX, W, r.x, r.w, s, false);
-        const bool slack = std::fabs(r.w - W * s) >= 1.0f && maxX - minX < W * 0.9f;
+        const bool slack = !startmenu::isOpen(g.view) && std::fabs(r.w - W * s) >= 1.0f && maxX - minX < W * 0.9f;
         if (slack) {
             const float own = (minX + maxX) / 2;
             const float runC = (g_runsValid && index < g_boxCount) ? g_runCentre[index] : own;
@@ -737,7 +799,7 @@ int overlayDraw(hook::Hook<IntFn>& h, uintptr_t pendingAddr, int which) {
     g.filtering = anyOtherReady() || view >= 0;
 
     g_runsValid = false;
-    if (view >= 0 && wasPending) {
+    if (view >= 0 && wasPending && !startmenu::isOpen(view)) {
         const float W = static_cast<float>(screenWidth()), H = static_cast<float>(screenHeight());
         const split::ViewRect r = split::viewRect(view);
         const float s = (W > 0 && H > 0) ? std::min(r.w / W, r.h / H) : 1.0f;
@@ -860,17 +922,21 @@ void update() {
         std::memcpy(&hud.state[kTimerValue - kStateBegin], reinterpret_cast<void*>(kTimerValue), 4);
         extras::asPlayer(p, [p] {
             begin(p);
-            runElements(kElemUpdate, 0, true);
-            drawMarkerIfMissing();
+            if (startmenu::isOpen(p)) {
+                startmenu::drawForPlayer(p);
+            } else {
+                runElements(kElemUpdate, 0, true);
+                drawMarkerIfMissing();
+            }
             end();
         });
         total += *reinterpret_cast<const int32_t*>(&hud.state[kScoreShown - kStateBegin]);
     }
 
-    if (scoring::teamScore() && global<uint8_t>(addr::kGameScreen) == 0) {
-        drawTeamTotal(total);
+    if (scoring::teamScore() && (global<uint8_t>(addr::kGameScreen) == 0 || startmenu::isOpen(0))) {
+        if (!startmenu::isOpen(0)) drawTeamTotal(total);
         for (int p = 1; p < players; ++p) {
-            if (!g.hud[p].ready) continue;
+            if (!g.hud[p].ready || startmenu::isOpen(p)) continue;
             begin(p);
             drawTeamTotal(total);
             end();
@@ -880,9 +946,12 @@ void update() {
             BMX_LOG_INFO("hud: co-op, showing the team's total score");
         }
     }
+
+    startmenu::syncPlayer1Screen();
 }
 
 void levelEnd() {
+    startmenu::closeAll();
     buttonicons::restoreOriginal();
     destroyAll();
 }
@@ -912,6 +981,7 @@ bool install() {
     ok &= g_hudEnable.install(fn::HudEnable, &onHudEnable, "HudEnable");
     ok &= g_overlayBeginA.install(fn::OverlayBeginA, &onOverlayBegin<g_overlayBeginA>, "OverlayBeginA");
     ok &= g_overlayBeginB.install(fn::OverlayBeginB, &onOverlayBegin<g_overlayBeginB>, "OverlayBeginB");
+    ok &= g_overlayFlip.install(fn::OverlayFlip, &onOverlayFlip, "OverlayFlip");
     ok &= g_ovDestroy.install(fn::OverlayDestroy, &onHandleCall<g_ovDestroy>, "OverlayDestroy");
     ok &= g_ovShow.install(fn::OverlayShow, &onHandleCall<g_ovShow>, "OverlayShow");
     ok &= g_ovMove.install(fn::OverlayMove, &onHandleCall<g_ovMove>, "OverlayMove");

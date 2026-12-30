@@ -11,6 +11,8 @@
 #include "hook/hook.hpp"
 #include "input/gamepads.hpp"
 #include "mod/button_icons.hpp"
+#include "mod/extra_riders.hpp"
+#include "mod/start_menu.hpp"
 #include "mod/test_players.hpp"
 
 namespace bmx::input {
@@ -66,8 +68,10 @@ struct State {
     // Pad buttons ignored until released; the game's own ignore mask only
     // covers its keyboard and DirectInput device.
     std::array<uint32_t, addr::kControllersInExe> padIgnore{};
+    std::array<uint32_t, addr::kControllersInExe> keyIgnore{};
     std::array<uint32_t, addr::kControllersInExe> padHeldAtPause{};
     std::array<uint32_t, addr::kControllersInExe> lastPad{};
+    std::array<uint32_t, kMaxPlayers> extraIgnore{};
     bool ignoreLogged = false;
 
     // Each device's buttons at the last look (pads, then the keyboard), for
@@ -169,7 +173,10 @@ uint32_t playerBits(int slot, uint32_t keys) {
     const InputBinding& b = g.bindings[slot];
     uint32_t bits = 0;
     switch (b.kind) {
-        case InputBinding::Kind::Keyboard: bits = keys; break;
+        case InputBinding::Kind::Keyboard:
+            g.keyIgnore[slot] &= keys;
+            bits = keys & ~g.keyIgnore[slot];
+            break;
         case InputBinding::Kind::None: break;
         case InputBinding::Kind::Pad: {
             bool plugged = false;
@@ -245,20 +252,46 @@ uint32_t __cdecl onControllerUpdate() {
         for (int pad = 0; pad < gamepads::count(); ++pad) bits[0] |= padButtons(pad);
     }
 
-    auto passStart = [&](int player) {
-        bits[0] |= gameinput::kPause;
-        if (!g.pauseLogged) {
-            g.pauseLogged = true;
-            BMX_LOG_INFO("input: player %d pressed Start, passed to player 1 (pause)", player + 1);
+    std::array<bool, addr::kControllersInExe> suppressSlot{};
+    if (startmenu::active()) {
+        for (int slot = 0; slot < addr::kControllersInExe; ++slot) suppressSlot[slot] = startmenu::isOpen(slot);
+        const int players = std::min(2 + extras::count(), kMaxPlayers);
+        for (int p = 0; p < players; ++p) {
+            uint32_t raw = 0;
+            if (p < addr::kControllersInExe && g.bindings[p].kind == InputBinding::Kind::Keyboard) {
+                raw = field<uint32_t>(controller(p), kCtlHeld);
+            } else {
+                const int dev = padOf(p);
+                if (dev >= 0) deviceButtons(dev, raw);
+            }
+            startmenu::feedInput(p, raw);
         }
-    };
-    for (int slot = 1; slot < addr::kControllersInExe; ++slot)
-        if ((bits[slot] & gameinput::kPause) && !(g.lastWritten[slot] & gameinput::kPause)) passStart(slot);
-    for (int player = addr::kControllersInExe; player < kMaxPlayers; ++player) {
-        uint32_t pad = 0;
-        menuPad(player, pad);
-        if ((pad & gameinput::kPause) && !(g.extraPad[player] & gameinput::kPause)) passStart(player);
-        g.extraPad[player] = pad;
+        // Never let Start/Esc trigger the game's global pause while riding in
+        // splitscreen, and suppress riding input for players whose menu is open
+        // or just closed this frame (so confirming Continue does not jump).
+        bits[0] &= ~(gameinput::kPause | gameinput::kEsc);
+        for (int slot = 0; slot < addr::kControllersInExe; ++slot) {
+            if (suppressSlot[slot] || startmenu::isOpen(slot)) {
+                suppressSlot[slot] = true;
+                bits[slot] = 0;
+            }
+        }
+    } else {
+        auto passStart = [&](int player) {
+            bits[0] |= gameinput::kPause;
+            if (!g.pauseLogged) {
+                g.pauseLogged = true;
+                BMX_LOG_INFO("input: player %d pressed Start, passed to player 1 (pause)", player + 1);
+            }
+        };
+        for (int slot = 1; slot < addr::kControllersInExe; ++slot)
+            if ((bits[slot] & gameinput::kPause) && !(g.lastWritten[slot] & gameinput::kPause)) passStart(slot);
+        for (int player = addr::kControllersInExe; player < kMaxPlayers; ++player) {
+            uint32_t pad = 0;
+            menuPad(player, pad);
+            if ((pad & gameinput::kPause) && !(g.extraPad[player] & gameinput::kPause)) passStart(player);
+            g.extraPad[player] = pad;
+        }
     }
 
     for (int slot = 0; slot < addr::kControllersInExe; ++slot) writeController(slot, bits[slot]);
@@ -391,19 +424,34 @@ void setKeyboard(int player) { bind(player, {InputBinding::Kind::Keyboard}); }
 
 void fillController(int slot, int player) {
     if (slot < 0 || slot >= addr::kControllersInExe || player < 0 || player >= kMaxPlayers) return;
-    const int pad = padOf(player);
-    const uint32_t bits = pad >= 0 && sdlReady() ? padButtons(pad) : 0;
     uint8_t* ctl = controller(slot);
+    if (startmenu::isOpen(player)) {
+        field<uint32_t>(ctl, kCtlChanged) = field<uint32_t>(ctl, kCtlHeld);
+        field<uint32_t>(ctl, kCtlHeld) = 0;
+        return;
+    }
+    const int pad = padOf(player);
+    uint32_t bits = pad >= 0 && sdlReady() ? padButtons(pad) : 0;
+    g.extraIgnore[player] &= bits;
+    bits &= ~g.extraIgnore[player];
     field<uint32_t>(ctl, kCtlChanged) = bits ^ field<uint32_t>(ctl, kCtlHeld);
     field<uint32_t>(ctl, kCtlHeld) = bits;
 }
 
 void ignoreHeld(int player) {
+    if (player < 0 || player >= kMaxPlayers) return;
     const int pad = padOf(player);
     if (pad < 0) return;
     const uint32_t held = padButtons(pad);
     if (player == 0) g.menuIgnore = held;
-    if (player < addr::kControllersInExe) g.padIgnore[player] = held;
+    if (player < addr::kControllersInExe) {
+        if (g.bindings[player].kind == InputBinding::Kind::Keyboard)
+            g.keyIgnore[player] = field<uint32_t>(controller(player), kCtlHeld) | held;
+        else
+            g.padIgnore[player] = held;
+    } else {
+        g.extraIgnore[player] = held;
+    }
 }
 
 void watchPads() {

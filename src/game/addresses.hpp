@@ -101,12 +101,14 @@ inline constexpr uintptr_t kGameScreenTable   = 0x005571B8;  // entry*[0x1A] by 
 inline constexpr uintptr_t kScreenItems       = 0x0056C028;  // {u16 action, u16 string}[] of the screen showing
 inline constexpr int       kScreenItemsMax    = 10;
 inline constexpr uintptr_t kScreenFrames      = 0x0056BE14;  // uint32 frames since the screen opened
+inline constexpr uintptr_t kScreenTurnOnly    = 0x0056BE3C;  // uint32 1 = turn player only, 0 = any rider
 inline constexpr uintptr_t kScreenItemsDelay  = 0x0056BFA4;  // uint32 frames before the items show and the tick runs
 // u16[24] the screen's text handles, all freed when a screen opens. On a
 // screen without a draw function, kMenuTexts[selected] is the selected item's
 // text, which the HUD tick colours (0x414F82).
 inline constexpr uintptr_t kMenuTexts         = 0x0056BEBC;
 inline constexpr uintptr_t kScreenTitleText   = 0x0056BEEA;  // u16 title text handle (the last kMenuTexts slot)
+inline constexpr uintptr_t kPauseItems        = 0x0056BEFC;  // {u16 action, u16 string}[] of PAUSE (screen 1)
 inline constexpr int       kRunFinishedScreen = 0x0A;
 inline constexpr uintptr_t kSessionMode       = 0x0056B701;  // uint8 set by the mode menu
 inline constexpr uintptr_t kSessionSubMode    = 0x0056B702;  // uint8 game type: 0 ProQuest, 1 Session, 2 Freeride
@@ -165,6 +167,10 @@ inline constexpr uint32_t  kOverlayPrimBufferSize = 0x13E70;
 inline constexpr uintptr_t kOverlayFreeList   = 0x005965A4;
 inline constexpr uintptr_t kOverlayDirtyList  = 0x005A1E38;
 inline constexpr uint32_t  kOverlayListEntries = 0x23C;
+inline constexpr uintptr_t kOverlayBank       = 0x005A22BC;  // uint8 active pool bank (0/1), flipped by OverlayFlip
+inline constexpr uintptr_t kOverlayLayer      = 0x005A22BD;  // uint8 0 HUD pools (0,0)/(0,1), 1 menu pools (1,0)/(1,1)
+inline constexpr uintptr_t kMenuGlyphPool     = 0x00574E70;  // menu glyph pool (1,1): 2 banks of 400
+inline constexpr uintptr_t kMenuBoxPool       = 0x00594270;  // menu box pool (1,0): 2 banks of 28
 inline constexpr uintptr_t kHudElements       = 0x00556F00;  // 17 x {flags, show, update, enable, set, get}
 inline constexpr uintptr_t kHudFont           = 0x0056BF38;  // the HUD's font, also the score's
 
@@ -436,11 +442,13 @@ inline constexpr uintptr_t OverlayMove          = 0x00458B00;
 inline constexpr uintptr_t OverlaySetA          = 0x00458CC0;
 inline constexpr uintptr_t OverlaySetB          = 0x00459940;
 inline constexpr uintptr_t OverlaySetC          = 0x00459BE0;
+inline constexpr uintptr_t OverlayBoxCreate     = 0x004588D0;  // (type, x, y, w, h, argb) -> u16 handle
 inline constexpr uintptr_t OverlayTextCreate    = 0x004594C0;  // (0, font*, text, x, y, rgb, 0) -> u16 handle
 inline constexpr uintptr_t OverlayImmediateText = 0x00459DF0;  // (font*, text, x, y, rgb, flags) text for one frame
 inline constexpr uintptr_t OverlayImmediateBox  = 0x00458EA0;  // (x, y, w, h, rgb) filled box for one frame
 inline constexpr uintptr_t OverlayTextWidth     = 0x00459F30;  // (text, font*) -> width in 640x480 units
 inline constexpr uintptr_t OverlayInit          = 0x004578F0;  // links each pool's entries (28-bit links), marks them free
+inline constexpr uintptr_t OverlayFlip          = 0x00457B00;  // links active layer pools into OT, swaps bank, flushes lists
 // A new HUD frame: clears the ordering table, rewinds kOverlayPrimCursor and
 // sets its pending flag; B does the same for the GUI.
 inline constexpr uintptr_t OverlayBeginA        = 0x00463820;
@@ -487,7 +495,10 @@ inline constexpr uintptr_t Zgl2DTris            = 0x0048D120;  // items {tex, v0
 inline constexpr uintptr_t Zgl2DQuads           = 0x0048D660;  // items {tex, v0..v3}
 
 // --------------------------------------------------------- in-game screens --
+inline constexpr uintptr_t SetGameState         = 0x00404F40;  // (state) sets kGameState and pauses/resumes controllers
+inline constexpr uintptr_t ScreenTick           = 0x00415140;  // () ticks the active in-game screen and moves selection
 inline constexpr uintptr_t ScreenOpen           = 0x00415400;  // (id) closes the screen showing and opens `id` (0 none)
+inline constexpr uintptr_t PauseCreate          = 0x004157E0;  // (show) builds PAUSE title, items (0x56BEFC) and texts
 inline constexpr uintptr_t SelectedItemColour   = 0x0041E9C0;  // () -> pulsing colour of the selected item
 // RUN FINISHED (screen 0xA, entry 0x557108). Score lines from y 0x6C, 0x1D
 // apart: label at x 0x35, value right-aligned to 0x24A. Items centred on

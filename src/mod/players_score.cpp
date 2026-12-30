@@ -14,6 +14,7 @@
 #include "mod/extra_riders.hpp"
 #include "mod/riders.hpp"
 #include "mod/scoring.hpp"
+#include "mod/start_menu.hpp"
 
 namespace bmx::playersscore {
 namespace {
@@ -110,10 +111,15 @@ const char* GetString(uint32_t id) {
 ScreenItem* items() { return reinterpret_cast<ScreenItem*>(addr::kScreenItems); }
 
 // Returns whether an item is picked, as RUN FINISHED's tick decides.
+// In splitscreen, only Player 1 (the turn player) controls RUN FINISHED and
+// PLAYERS SCORE.
 bool picked() {
     const int turn = global<uint8_t>(addr::kCurrentTurnPlayer);
     if (ControllerCheck(turn, kScreenshot, kScreenshotMode) && ControllerCheck(turn, kPickStart, kNowMode))
         return false;
+    if (riders::secondActive()) {
+        return ControllerCheck(turn, kPick, kNowMode) || ControllerCheck(turn, kPickStart, kNowMode);
+    }
     for (int i = 0; i < global<uint8_t>(addr::kRiderCount); ++i)
         if (ControllerCheck(i, kPick, kNowMode) || ControllerCheck(i, kPickStart, kNowMode)) return true;
     return false;
@@ -227,17 +233,24 @@ GameScreen g_screen{&createScreen, &tickScreen, &drawScreen, 0, 0, {}};
 // so the game treats it the same way (the run's replay behind it, its
 // rules).
 void __cdecl onScreenOpen(int id) {
+    startmenu::beforeScreenOpen(id);
     if (id == addr::kRunFinishedScreen && g.showFirst) {
         g.showFirst = false;
         g.opening = true;
     }
-    if (id != addr::kRunFinishedScreen || !g.opening) return g_open.original(id);
+    if (id != addr::kRunFinishedScreen || !g.opening) {
+        g_open.original(id);
+        if (riders::secondActive() && id == addr::kRunFinishedScreen)
+            global<uint32_t>(addr::kScreenTurnOnly) = 1;
+        return;
+    }
     g.opening = false;
     GameScreen*& slot = reinterpret_cast<GameScreen**>(addr::kGameScreenTable)[id];
     GameScreen* const game = slot;
     slot = &g_screen;
     g_open.original(id);
     slot = game;
+    if (riders::secondActive()) global<uint32_t>(addr::kScreenTurnOnly) = 1;
     BMX_LOG_INFO("playersscore: showing %d players' scores", g.players);
 }
 
@@ -253,14 +266,23 @@ void __cdecl onRunFinishedCreate(int show) {
                                                             {kPlayersAction, static_cast<uint16_t>(kItemString)}));
 }
 
-// RunFinishedTick: "players score" opens PLAYERS SCORE.
+// RunFinishedTick: "players score" opens PLAYERS SCORE. In splitscreen, ignore
+// Player 2+ presses so only Player 1 controls RUN FINISHED.
 int __cdecl onRunFinishedTick() {
     const GameScreen* entry = gameScreen();
-    if (g.players == 0 || items()[entry->selected].action != kPlayersAction || !picked())
-        return g_runFinishedTick.original();
-    openPlayersScore();
-    PlaySound(kPickedSound, 0, 0, 0, 0);
-    return 1;
+    const bool isPicked = picked();
+    if (g.players > 0 && items()[entry->selected].action == kPlayersAction && isPicked) {
+        openPlayersScore();
+        PlaySound(kPickedSound, 0, 0, 0, 0);
+        return 1;
+    }
+    if (riders::secondActive() && !isPicked) {
+        const int turn = global<uint8_t>(addr::kCurrentTurnPlayer);
+        const bool screenshot = ControllerCheck(turn, kScreenshot, kScreenshotMode) &&
+                                ControllerCheck(turn, kPickStart, kNowMode);
+        if (!screenshot) return 0;
+    }
+    return g_runFinishedTick.original();
 }
 
 // RunFinishedDraw: the game draws one score line per rider, but only player

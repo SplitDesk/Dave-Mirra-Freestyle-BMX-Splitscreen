@@ -29,6 +29,7 @@
 #include "mod/riders.hpp"
 #include "mod/scoring.hpp"
 #include "mod/splitscreen.hpp"
+#include "mod/start_menu.hpp"
 #include "mod/test_players.hpp"
 #include "mod/view_culling.hpp"
 
@@ -83,6 +84,7 @@ void startup() {
     bmx::viewculling::setEnabled(g_config.performanceMode);
     if (!bmx::gameheap::install() || !bmx::split::install(g_config) || !bmx::riders::install() ||
         !bmx::input::install() || !bmx::scoring::install() || !bmx::playersscore::install() || !bmx::hud::install() ||
+        !bmx::startmenu::install() ||
         !bmx::frontend::install() || !bmx::riderselect::install() || !bmx::audio::install() ||
         !bmx::buttonicons::install(g_config) || !bmx::render::install() || !bmx::guibuffers::install() ||
         !bmx::ridercollision::install() || !bmx::pauseoptions::install(siblingPath(L"BmxSplitscreen.ini")) ||
