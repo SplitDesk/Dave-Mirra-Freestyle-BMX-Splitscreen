@@ -1,5 +1,7 @@
 #include "mod/input.hpp"
 
+#include <windows.h>
+
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -355,6 +357,20 @@ uint32_t __cdecl onMenuControllerUpdate() {
     return result;
 }
 
+// Pumps queued messages on the main thread so Windows does not mark the game
+// window as not responding between the two 3-second splash waits (0x45B8A0).
+void pumpWindowMessages() {
+    MSG msg;
+    while (PeekMessageA(&msg, nullptr, 0, 0, PM_REMOVE)) {
+        if (msg.message == WM_QUIT) {
+            PostQuitMessage(static_cast<int>(msg.wParam));
+            break;
+        }
+        TranslateMessage(&msg);
+        DispatchMessageA(&msg);
+    }
+}
+
 // CreateController: the game gives every controller (gameplay and menu) the
 // keyboard and the first DirectInput joystick, so one pad would drive every
 // rider. With SDL handling the pads, they are created keyboard-only.
@@ -365,6 +381,7 @@ void* __cdecl onCreateController(int type) {
     if ((gameplay || menu) && type == kDeviceKeyboardAndJoystick && sdlReady()) {
         BMX_LOG_INFO("input: %s controller is keyboard-only, gamepads go through SDL", gameplay ? "gameplay" : "menu");
         type = kDeviceKeyboardOnly;
+        if (menu) pumpWindowMessages();
     }
     return g_createController.original(type);
 }
