@@ -86,8 +86,6 @@ std::string possibleValues() {
 
 // Makes the pending layout the pads' layout and writes it to the ini, every
 // action with its line, default or not, so the ini shows the whole layout.
-// L2 and R2 are the exception: they spin as L1 and R1 do (RiderActionTable)
-// and have no input by default, so their lines are written only when set.
 void commit() {
     input::setLayout(g.pending);
     std::string text = readTextFile(g.iniPath);
@@ -97,15 +95,9 @@ void commit() {
         if (!text.empty()) text += eol;
         text += "[Input]" + std::string(eol) + possibleValues() + eol;
     }
-    const PadLayout defaults = PadLayout::defaults();
     for (int a = 0; a < kPadActions; ++a) {
         const auto action = static_cast<PadAction>(a);
-        const char* key = padActionKey(action);
-        const bool hidden = action == PadAction::L2 || action == PadAction::R2;
-        if (hidden && g.pending.bindings[a] == defaults.bindings[a])
-            text = removeIniValue(text, "Input", key);
-        else
-            text = setIniValue(text, "Input", key, formatPadBinding(g.pending.bindings[a]));
+        text = setIniValue(text, "Input", padActionKey(action), formatPadBinding(g.pending.bindings[a]));
     }
     if (writeTextFile(g.iniPath, text)) BMX_LOG_INFO("controls: pad layout saved to BmxSplitscreen.ini");
     else BMX_LOG_WARN("controls: could not save the pad layout to BmxSplitscreen.ini");

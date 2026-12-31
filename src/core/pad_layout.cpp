@@ -130,8 +130,8 @@ void PadLayout::rebind(PadAction action, int input) {
 PadLayout PadLayout::defaults() {
     using namespace padinput;
     PadLayout l;
-    l[PadAction::Up] = binding({DpadUp, LeftYNeg, RightTrigger});
-    l[PadAction::Down] = binding({DpadDown, LeftYPos, LeftTrigger});
+    l[PadAction::Up] = binding({DpadUp, LeftYNeg});
+    l[PadAction::Down] = binding({DpadDown, LeftYPos});
     l[PadAction::Left] = binding({DpadLeft, LeftXNeg});
     l[PadAction::Right] = binding({DpadRight, LeftXPos});
     l[PadAction::Jump] = binding({South});
@@ -141,8 +141,8 @@ PadLayout PadLayout::defaults() {
     l[PadAction::SpinLeft] = binding({LeftShoulder});
     l[PadAction::SpinRight] = binding({RightShoulder});
     l[PadAction::Pause] = binding({Start});
-    l[PadAction::L2] = binding({});
-    l[PadAction::R2] = binding({});
+    l[PadAction::L2] = binding({LeftTrigger});
+    l[PadAction::R2] = binding({RightTrigger});
     l[PadAction::Select] = binding({Back});
     return l;
 }
