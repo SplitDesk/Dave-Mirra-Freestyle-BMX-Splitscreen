@@ -1,8 +1,8 @@
 #pragma once
 // The front end's title screen and main menu.
 //
-// - The title screen reads "PRESS TO START"; the first button pressed decides
-//   player 1's controls.
+// - The title screen keeps the game's "PRESS START BUTTON" prompt; pressing
+//   Start / Pause decides player 1's controls.
 // - The main menu offers SINGLEPLAYER and MULTIPLAYER, then PROQUEST, SESSION
 //   and FREERIDE. In multiplayer the other players join on the rider select
 //   (rider_select.hpp).

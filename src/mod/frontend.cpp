@@ -57,15 +57,12 @@ void clearSlots() {
 }
 
 // ------------------------------------------------------------ title screen --
-// "PRESS TO START": the first button pressed decides player 1's controls, the
-// pad it was pressed on or the keyboard. While the screen waits, player 1 is
-// on the keyboard, so the screen's own events come from the keyboard and the
-// pads are watched here. The mod shows it before the main menu at start-up.
-
-constexpr uint32_t kTitleText = 0xA0050001;
+// "PRESS START BUTTON": pressing Start / Pause decides player 1's controls,
+// the pad it was pressed on or the keyboard. While the screen waits, player 1
+// is on the keyboard, so the screen's own events come from the keyboard and
+// the pads are watched here. The mod shows it before the main menu at start-up.
 
 bool g_titleWaiting = false;
-bool g_titleTextDone = false;
 bool g_toTitle = false;  // the main menu is handing over to the title screen
 
 // TitleEnter: puts player 1 on the keyboard and watches the pads.
@@ -74,32 +71,26 @@ void __cdecl onTitleEnter() {
     input::setKeyboard(0);
     input::watchPads();
     g_titleWaiting = true;
-    g_titleTextDone = false;
     g_toTitle = false;
 }
 
-// Returns whether `event` is a pad button event of player 1 or 2.
-bool isButtonEvent(int event) {
-    const int e = event >= guievent::kFirstPad + guievent::kPlayer2Offset ? event - guievent::kPlayer2Offset : event;
-    return e >= guievent::kFirstPad && e <= guievent::kLastPad;
+// Returns whether `event` is a Start button event of player 1 or 2.
+bool isStartEvent(int event) {
+    return event == guievent::kStart || event == guievent::kStart + guievent::kPlayer2Offset;
 }
 
-// TitleHandler: replaces the title text, and starts on the first button
-// pressed on the keyboard or a pad, giving that pad to player 1.
+// TitleHandler: starts when Start / Pause is pressed on the keyboard or a pad,
+// giving that pad to player 1.
 int __cdecl onTitleHandler(int event, int a, int b, int c) {
     if (!g_titleWaiting) return g_titleHandler.original(event, a, b, c);
-    if (isButtonEvent(event)) {
+    if (isStartEvent(event)) {
         g_titleWaiting = false;
         BMX_LOG_INFO("frontend: player 1 is on the keyboard");
         return g_titleHandler.original(guievent::kStart, a, b, c);
     }
     const int result = g_titleHandler.original(event, a, b, c);
     if (event != guievent::kTick) return result;
-    if (!g_titleTextDone && global<uint16_t>(addr::kTitleTextSet)) {
-        g_titleTextDone = true;
-        if (void* el = FindElement(kTitleText)) SetText(el, "PRESS TO START");
-    }
-    const int pad = input::freshPress(~0u);
+    const int pad = input::freshPress(gameinput::kPause);
     if (pad == input::kKeyboard) {
         g_titleWaiting = false;
         BMX_LOG_INFO("frontend: player 1 is on the keyboard");
